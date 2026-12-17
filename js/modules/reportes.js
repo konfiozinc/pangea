@@ -55,6 +55,7 @@ const ERROR_KEY = {
   DUPLICATE_NOT_FOUND: 'reports.errDup',
   DUPLICATE_CHAIN: 'reports.errDup',
   DUPLICATE_SOURCE_HAS_DUPLICATES: 'reports.errDupSource',
+  STALE_REPORT: 'reports.errStale',
   TITLE_LENGTH: 'reports.errTitle',
   DESCRIPTION_LENGTH: 'reports.errDescription',
   LOCATION_INVALID: 'reports.errLocation',
@@ -558,11 +559,19 @@ export default {
           const code = checkDuplicateReference(rec, cambio.duplicateOf, all);
           if (code) throw new ReportError(code);
           const canon = all.find((r) => r.id === cambio.duplicateOf);
-          const next = applyTransition(rec, cambio);
-          const canonNext = addDuplicateInterest(canon, rec.id, next.updatedAt);
-          /* H-01 (KZ-PANGEA-009): el duplicado y su canónico se escriben en UNA
-           * sola transacción IndexedDB (atómica: o entran los dos o ninguno). */
-          await Store.putMany(COLLECTIONS.reports, [next, canonNext]);
+          /* H-03 (KZ-PANGEA-011): control optimista de concurrencia. `closeDuplicate`
+           * relee origen y canónico DENTRO de la transacción y exige estas versiones;
+           * si otro los cambió → STALE_REPORT, sin escribir. */
+          await Store.closeDuplicate({
+            sourceId: rec.id, canonicalId: cambio.duplicateOf,
+            expectedSourceVersion: rec.version, expectedCanonicalVersion: canon.version,
+            decide: (source, canonical) => {
+              const c2 = checkDuplicateReference(source, canonical.id, [canonical]);
+              if (c2) throw new ReportError(c2);
+              const next = applyTransition(source, cambio);
+              return [next, addDuplicateInterest(canonical, source.id, next.updatedAt)];
+            },
+          });
         } else {
           const next = applyTransition(rec, cambio);
           await Store.put(COLLECTIONS.reports, next);
@@ -570,7 +579,10 @@ export default {
         ctx.toast(t('reports.transitionOk', { state: t('reports.states.' + cambio.to) }), 'ok');
         return true;
       } catch (e) {
-        ctx.toast(e instanceof ReportError ? mensajeError(e.code) : String(e.message || e), 'warn');
+        const msg = (e instanceof ReportError || (e && typeof e.code === 'string' && ERROR_KEY[e.code]))
+          ? mensajeError(e.code)
+          : String(e.message || e);
+        ctx.toast(msg, 'warn');
         return false;
       }
     }

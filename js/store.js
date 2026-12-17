@@ -140,6 +140,60 @@ export const Store = {
     return prepared.length;
   },
 
+  /**
+   * KZ-PANGEA-011 · H-03 · Cierre de duplicado con control optimista de concurrencia.
+   *
+   * En UNA sola transacción readwrite de la colección `reports`:
+   *  1) relee el reporte origen y el canónico;
+   *  2) exige que sus versiones sean exactamente las esperadas (si no → error `.code = 'STALE_REPORT'`);
+   *  3) llama a `decide(source, canonical)` (síncrono) para validar y construir los registros;
+   *  4) los escribe juntos (atómico).
+   *
+   * Así dos operaciones basadas en la misma instantánea no pueden ambas
+   * contabilizar el mismo duplicado: la primera confirma y la segunda ve la
+   * versión cambiada y se rechaza.
+   */
+  async closeDuplicate({ sourceId, canonicalId, expectedSourceVersion, expectedCanonicalVersion, decide }) {
+    const db = await open();
+    return new Promise((resolve, reject) => {
+      let t;
+      try { t = db.transaction(COLLECTIONS.reports, 'readwrite'); }
+      catch (e) { reject(e); return; }
+      const os = t.objectStore(COLLECTIONS.reports);
+      let source = null, canonical = null, reads = 0, settled = false;
+      const fail = (e) => {
+        if (settled) return;
+        settled = true;
+        try { t.abort(); } catch {}
+        reject(e);
+      };
+      const afterRead = () => {
+        if (reads < 2) return;
+        try {
+          if (!source || source.version !== expectedSourceVersion) { const e = new Error('STALE_REPORT'); e.code = 'STALE_REPORT'; throw e; }
+          if (!canonical || canonical.version !== expectedCanonicalVersion) { const e = new Error('STALE_REPORT'); e.code = 'STALE_REPORT'; throw e; }
+          const writes = decide(source, canonical);
+          if (!Array.isArray(writes) || !writes.length) throw new Error('closeDuplicate: decide() no devolvió registros');
+          for (const r of writes) os.put(r);
+        } catch (e) { fail(e); }
+      };
+      let rs, rc;
+      try { rs = os.get(sourceId); rc = os.get(canonicalId); }
+      catch (e) { fail(e); return; }
+      rs.onsuccess = () => { source = rs.result || null; reads += 1; afterRead(); };
+      rc.onsuccess = () => { canonical = rc.result || null; reads += 1; afterRead(); };
+      rs.onerror = () => fail(rs.error || new Error('Error leyendo el reporte origen'));
+      rc.onerror = () => fail(rc.error || new Error('Error leyendo el reporte canónico'));
+      t.oncomplete = () => {
+        if (settled) return;
+        settled = true;
+        emit(COLLECTIONS.reports, { action: 'closeDuplicate', sourceId, canonicalId });
+        resolve(true);
+      };
+      t.onabort = () => { if (!settled) { settled = true; reject(t.error || new Error('Transacción abortada')); } };
+    });
+  },
+
   get(collection, id) { return tx(collection, 'readonly', (os) => os.get(id)); },
 
   async all(collection) {
