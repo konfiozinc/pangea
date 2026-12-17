@@ -36,6 +36,7 @@ export default {
       const me = await Crypto.current();
       view.append(header(me));
       view.append(me ? await identitySection(me) : await emptyIdentitySection());
+      if (me) view.append(vaultSection(me));
       view.append(await reputationSection(me));
       view.append(await contributionsSection(me));
       view.append(passportSection(me));
@@ -121,9 +122,12 @@ export default {
       });
 
       const keysRow = h('div.row.gap-2.wrap',
-        h('button.btn.sm', {
-          onclick: async () => { keyRevealed = !keyRevealed; paint(); },
-        }, icon(keyRevealed ? 'x' : 'key', 15), keyRevealed ? ctx.t('action.close') : ctx.t('nexus.privateKey')),
+        /* KZ-PANGEA-005: si la identidad está protegida, la privada no se muestra. */
+        me.vault
+          ? h('span.badge.ok', icon('lock', 12), ctx.t('vault.protected'))
+          : h('button.btn.sm', {
+              onclick: async () => { keyRevealed = !keyRevealed; paint(); },
+            }, icon(keyRevealed ? 'x' : 'key', 15), keyRevealed ? ctx.t('action.close') : ctx.t('nexus.privateKey')),
         h('button.btn.sm', { onclick: () => copyText(me.pub).then(() => ctx.toast(ctx.t('toast.copied'), 'ok')) }, icon('copy', 15), ctx.t('nexus.publicKey')),
       );
 
@@ -131,7 +135,7 @@ export default {
       box.append(h('div.kv', h('dt', { text: ctx.t('nexus.fingerprint') }), h('dd.mono', { text: me.fingerprint })),);
       box.append(h('div.key-box', { text: me.pub }));
       box.append(keysRow);
-      if (keyRevealed) {
+      if (keyRevealed && !me.vault) {
         box.append(h('div.banner.warn', icon('sos', 20), h('div', h('strong', { text: ctx.t('nexus.privateKeyWarning') }),)));
         box.append(h('div.key-box', { text: me.priv }));
       }
@@ -185,6 +189,148 @@ export default {
               return false;
             },
           },
+        ],
+      });
+    }
+
+    /* --------------------------------------------- Bóveda local (KZ-P005) --- */
+
+    function askUnlockDialog() {
+      return new Promise((resolve) => {
+        let settled = false;
+        const responder = (v) => { if (!settled) { settled = true; resolve(v); } };
+        const pw = h('input.input', { type: 'password', autocomplete: 'current-password',
+          'aria-label': ctx.t('field.password'), placeholder: ctx.t('field.password') });
+        const err = h('div.hint', { 'aria-live': 'polite' });
+        ctx.openModal({
+          title: ctx.t('vault.unlockTitle'), iconName: 'lock', size: 'narrow',
+          onClose: () => responder(false),
+          body: h('div.stack',
+            h('p.sm.dim', { text: ctx.t('vault.unlockBody') }),
+            h('div.field', h('label.label', { text: ctx.t('field.password') }), pw),
+            err,
+          ),
+          actions: [
+            { label: ctx.t('action.cancel'), onClick: () => { responder(false); } },
+            { label: ctx.t('vault.unlock'), variant: 'primary', iconName: 'lock', onClick: async () => {
+                try { await Crypto.vault.unlock(pw.value); responder(true); return true; }
+                catch (e) { err.textContent = ctx.t('vault.wrongPassword'); return false; }
+              } },
+          ],
+        });
+      });
+    }
+
+    function vaultSection(me) {
+      if (!me.vault) {
+        return h('div.card.mb-4',
+          h('div.card-head', h('h3', { text: ctx.t('vault.title') }), h('span.badge.warn', icon('lock', 12), ctx.t('state.unverified'))),
+          h('div.card-body.stack',
+            h('div.banner.warn', icon('sos', 20), h('div', h('strong', { text: ctx.t('vault.v1Warning') }))),
+            h('p.sm.dim', { text: ctx.t('vault.intro') }),
+            h('p.hint', { text: ctx.t('vault.noRecovery') }),
+            h('div.row.gap-2.wrap',
+              h('button.btn.primary', { onclick: () => openProtectDialog() }, icon('lock', 16), ctx.t('vault.protectBtn')),
+            ),
+          ),
+        );
+      }
+      const unlocked = Crypto.vault.isUnlocked();
+      return h('div.card.mb-4',
+        h('div.card-head', h('h3', { text: ctx.t('vault.title') }),
+          h('span.badge', { class: unlocked ? 'ok' : 'warn' }, icon('lock', 12), ctx.t(unlocked ? 'vault.unlocked' : 'vault.locked'))),
+        h('div.card-body.stack',
+          h('p.sm.dim', { text: ctx.t('vault.desc') }),
+          h('p.hint', { text: ctx.t('vault.lockedHint') }),
+          h('div.row.gap-2.wrap',
+            unlocked
+              ? h('button.btn', { onclick: () => { Crypto.vault.lock(); ctx.toast(ctx.t('vault.lockDone'), 'info'); paint(); } }, icon('lock', 16), ctx.t('vault.lockNow'))
+              : h('button.btn.primary', { onclick: async () => { if (await askUnlockDialog()) { ctx.toast(ctx.t('vault.unlocked'), 'ok'); paint(); } } }, icon('lock', 16), ctx.t('vault.unlock')),
+            h('button.btn', { onclick: () => openChangePassDialog() }, icon('key', 16), ctx.t('vault.changePass')),
+            h('button.btn.danger', { onclick: () => openRemoveProtectionDialog() }, icon('x', 16), ctx.t('vault.remove')),
+          ),
+        ),
+      );
+    }
+
+    function openProtectDialog() {
+      const pw = h('input.input', { type: 'password', autocomplete: 'new-password', placeholder: ctx.t('vault.passwordMin') });
+      const pw2 = h('input.input', { type: 'password', autocomplete: 'new-password' });
+      const okBackup = h('input', { type: 'checkbox' });
+      const err = h('div.hint', { 'aria-live': 'polite' });
+      ctx.openModal({
+        title: ctx.t('vault.protectTitle'), iconName: 'lock', size: 'narrow',
+        body: h('div.stack',
+          h('p.sm.dim', { text: ctx.t('vault.intro') }),
+          h('div.banner.warn', icon('sos', 20), h('div', h('strong', { text: ctx.t('vault.backupAsk') }))),
+          h('div.row.gap-2.wrap',
+            h('button.btn.sm', { type: 'button', onclick: () => exportIdentityDialog() }, icon('key', 15), ctx.t('vault.exportNow')),
+          ),
+          h('label.switch', okBackup, h('span.switch-track'), h('span.switch-label', { text: ctx.t('vault.backupDone') })),
+          h('div.field', h('label.label', { text: ctx.t('vault.password') }), pw),
+          h('div.field', h('label.label', { text: ctx.t('vault.password2') }), pw2),
+          h('p.hint', { text: ctx.t('vault.passwordMin') }),
+          err,
+        ),
+        actions: [
+          { label: ctx.t('action.cancel') },
+          { label: ctx.t('vault.protectBtn'), variant: 'primary', iconName: 'lock', onClick: async () => {
+              err.textContent = '';
+              if (!okBackup.checked) { err.textContent = ctx.t('vault.backupRequired'); return false; }
+              if (pw.value.length < Crypto.vault.minPassword) { err.textContent = ctx.t('vault.passwordShort'); return false; }
+              if (pw.value !== pw2.value) { err.textContent = ctx.t('vault.passwordMismatch'); return false; }
+              /* el repintado lo dispara Store.emit('identity') dentro de protect() */
+              try { await Crypto.vault.protect(pw.value); ctx.toast(ctx.t('vault.protectedOk'), 'ok'); return true; }
+              catch (e) { err.textContent = String(e.message || e); return false; }
+            } },
+        ],
+      });
+    }
+
+    function openChangePassDialog() {
+      const oldPw = h('input.input', { type: 'password', autocomplete: 'current-password' });
+      const newPw = h('input.input', { type: 'password', autocomplete: 'new-password' });
+      const newPw2 = h('input.input', { type: 'password', autocomplete: 'new-password' });
+      const err = h('div.hint', { 'aria-live': 'polite' });
+      ctx.openModal({
+        title: ctx.t('vault.changePass'), iconName: 'key', size: 'narrow',
+        body: h('div.stack',
+          h('div.field', h('label.label', { text: ctx.t('vault.currentPass') }), oldPw),
+          h('div.field', h('label.label', { text: ctx.t('vault.newPass') }), newPw),
+          h('div.field', h('label.label', { text: ctx.t('vault.password2') }), newPw2),
+          h('p.hint', { text: ctx.t('vault.passwordMin') }),
+          err,
+        ),
+        actions: [
+          { label: ctx.t('action.cancel') },
+          { label: ctx.t('vault.changePass'), variant: 'primary', onClick: async () => {
+              err.textContent = '';
+              if (newPw.value.length < Crypto.vault.minPassword) { err.textContent = ctx.t('vault.passwordShort'); return false; }
+              if (newPw.value !== newPw2.value) { err.textContent = ctx.t('vault.passwordMismatch'); return false; }
+              try { await Crypto.vault.changePassphrase(oldPw.value, newPw.value); ctx.toast(ctx.t('vault.passChanged'), 'ok'); return true; }
+              catch (e) { err.textContent = e.code === 'BAD_PASSPHRASE' ? ctx.t('vault.wrongPassword') : String(e.message || e); return false; }
+            } },
+        ],
+      });
+    }
+
+    function openRemoveProtectionDialog() {
+      const pw = h('input.input', { type: 'password', autocomplete: 'current-password' });
+      const err = h('div.hint', { 'aria-live': 'polite' });
+      ctx.openModal({
+        title: ctx.t('vault.remove'), iconName: 'lock', size: 'narrow',
+        body: h('div.stack',
+          h('div.banner.warn', icon('sos', 20), h('div', h('strong', { text: ctx.t('vault.removeConfirm') }))),
+          h('div.field', h('label.label', { text: ctx.t('field.password') }), pw),
+          err,
+        ),
+        actions: [
+          { label: ctx.t('action.cancel') },
+          { label: ctx.t('vault.remove'), variant: 'danger', onClick: async () => {
+              err.textContent = '';
+              try { await Crypto.vault.downgrade(pw.value); ctx.toast(ctx.t('vault.removed'), 'warn'); return true; }
+              catch (e) { err.textContent = e.code === 'BAD_PASSPHRASE' ? ctx.t('vault.wrongPassword') : String(e.message || e); return false; }
+            } },
         ],
       });
     }

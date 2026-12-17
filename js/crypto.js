@@ -102,8 +102,224 @@ const importPriv = (jwk) => crypto.subtle.importKey('jwk', JSON.parse(jwk), ALGO
 
 let cache = { identity: null, keys: null };
 
+/* ══════════════════════════════════════════════════════════════════════════
+ * BÓVEDA LOCAL · KZ-PANGEA-005
+ *
+ * Cifra la clave privada ECDSA en reposo sin cambiar la identidad:
+ *   · mismo par de claves → misma clave pública → misma huella PAN-…
+ *   · las firmas anteriores se verifican con `sig.pub` (no dependen del almacén)
+ *   · registro v2 = registro v1 sin `priv`, con `vault` (PBKDF2-SHA256 → AES-GCM-256)
+ *   · la contraseña NO se guarda; la privada descifrada vive solo en memoria
+ *   · la migración es voluntaria (opt-in) y nunca destruye el registro v1 hasta
+ *     que todas las comprobaciones (descifrar, firmar, verificar, releer) pasan.
+ * Diseño aprobado: docs/misiones/PANGEA-004/DISEÑO-BOVEDA-LOCAL-AES-GCM.md
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+export const VAULT = Object.freeze({
+  kdf: 'PBKDF2-SHA256', iterations: 250000, cipher: 'AES-GCM-256',
+  saltBytes: 16, ivBytes: 12, minPassword: 12, idleMs: 5 * 60 * 1000,
+});
+
+const vaultState = { priv: null };     // única copia descifrada: SOLO en memoria
+let vaultUnlockPrompt = null;          // lo registra app.js (diálogo de contraseña)
+let vaultIdleTimer = null;
+let vaultIdleBound = false;
+
+function vaultError(code, message) {
+  const e = new Error(message || code);
+  e.code = code;
+  return e;
+}
+
+/** PBKDF2-SHA256 250.000 → CryptoKey AES-GCM-256 (no extraíble). */
+async function vaultDeriveKey(passphrase, saltBytes) {
+  const base = await crypto.subtle.importKey('raw', enc.encode(passphrase), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey(
+    { name: 'PBKDF2', salt: saltBytes, iterations: VAULT.iterations, hash: 'SHA-256' },
+    base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'],
+  );
+}
+
+/** Cifra la privada (JWK como texto) con sal e IV aleatorios nuevos → objeto `vault`. */
+async function vaultSeal(privJwk, passphrase) {
+  const salt = crypto.getRandomValues(new Uint8Array(VAULT.saltBytes));
+  const iv = crypto.getRandomValues(new Uint8Array(VAULT.ivBytes));
+  const key = await vaultDeriveKey(passphrase, salt);
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, enc.encode(privJwk));
+  return {
+    v: 1, kdf: VAULT.kdf, iterations: VAULT.iterations, cipher: VAULT.cipher,
+    salt: b64.encode(salt), iv: b64.encode(iv), ct: b64.encode(ct), createdAt: Date.now(),
+  };
+}
+
+/** Descifra la bóveda. Cualquier fallo (contraseña mala o dato alterado) → BAD_PASSPHRASE. */
+async function vaultOpen(vault, passphrase) {
+  try {
+    const key = await vaultDeriveKey(passphrase, b64.decode(vault.salt));
+    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64.decode(vault.iv) }, key, b64.decode(vault.ct));
+    return dec.decode(plain);
+  } catch {
+    throw vaultError('BAD_PASSPHRASE', 'Contraseña incorrecta');
+  }
+}
+
+function vaultIdleClear() {
+  if (vaultIdleTimer !== null) { clearTimeout(vaultIdleTimer); vaultIdleTimer = null; }
+}
+
+function vaultIdleReset() {
+  vaultIdleClear();
+  if (!vaultState.priv) return;
+  vaultIdleTimer = setTimeout(() => { if (vaultState.priv) vaultLock('inactivity'); }, VAULT.idleMs);
+}
+
+function vaultIdleBind() {
+  if (vaultIdleBound) return;
+  if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+  vaultIdleBound = true;
+  ['pointerdown', 'keydown', 'touchstart'].forEach((ev) => window.addEventListener(ev, vaultIdleReset, { passive: true }));
+}
+
+/** Bloquea: la clave descifrada sale de memoria y se descarta la caché de claves. */
+function vaultLock(reason = 'manual') {
+  vaultState.priv = null;
+  cache.keys = null;
+  vaultIdleClear();
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+    try { window.dispatchEvent(new CustomEvent('pangea:vault-locked', { detail: { reason } })); } catch { /* sin UI */ }
+  }
+  return true;
+}
+
+/** Pide la contraseña (diálogo registrado por app.js) y desbloquea. */
+async function vaultEnsureUnlocked() {
+  const id = await Crypto.current();
+  if (!id || !id.vault) return true;
+  if (vaultState.priv) { vaultIdleReset(); return true; }
+  if (!vaultUnlockPrompt) throw vaultError('IDENTITY_LOCKED', 'La identidad está bloqueada');
+  let ok = false;
+  try { ok = await vaultUnlockPrompt(); } catch { ok = false; }
+  if (!ok || !vaultState.priv) throw vaultError('IDENTITY_LOCKED', 'La identidad está bloqueada');
+  return true;
+}
+
+/**
+ * Migra la identidad v1 a v2 (opt-in). Orden obligatorio:
+ * verificar identidad → (la UI pide respaldo) → contraseña → cifrar → descifrar y
+ * verificar → firma de prueba → verificarla → persistir → releer y confirmar →
+ * solo entonces el registro v1 queda sustituido (un único put atómico).
+ * Si algo falla antes de esa escritura, el registro original queda intacto.
+ */
+async function vaultProtect(passphrase) {
+  const id = await Crypto.current();                                        // 1
+  if (!id) throw vaultError('NO_IDENTITY', 'No hay identidad que proteger');
+  if (id.vault) throw vaultError('ALREADY_PROTECTED', 'La identidad ya está protegida');
+  if (!id.priv) throw vaultError('IDENTITY_INVALID', 'La identidad no tiene llave privada');
+  if (typeof passphrase !== 'string' || passphrase.length < VAULT.minPassword) {
+    throw vaultError('WEAK_PASSPHRASE', `La contraseña debe tener al menos ${VAULT.minPassword} caracteres`);
+  }
+  if ((await fingerprintOf(id.pub)) !== id.fingerprint) throw vaultError('IDENTITY_INVALID', 'La huella no corresponde a la clave pública');
+
+  const vault = await vaultSeal(id.priv, passphrase);                       // 4
+  const back = await vaultOpen(vault, passphrase);                          // 5
+  if (back !== id.priv) throw vaultError('VAULT_VERIFY_FAILED', 'La verificación de la bóveda falló');
+
+  /* 6-7 · firma de prueba con la clave descifrada y verificación real */
+  const probeKey = await importPriv(back);
+  const probe = { kind: 'pangea.vault.probe', fp: id.fingerprint, at: Date.now(),
+    nonce: crypto.getRandomValues(new Uint32Array(1))[0] };
+  const rawProbe = await crypto.subtle.sign(SIGN_ALGO, probeKey, enc.encode(canonical(probe)));
+  const probeSigned = { ...probe, sig: { sig: b64.encode(rawProbe), pub: id.pub, fp: id.fingerprint, alg: 'ECDSA-P256-SHA256', at: Date.now() } };
+  if (!(await Crypto.verify(probeSigned))) throw vaultError('PROBE_SIGNATURE_INVALID', 'La firma de prueba no verificó');
+
+  /* 8-9 · sustitución: un único put atómico cambia v1 por v2 (nada se borra antes) */
+  const { priv, ...rest } = id;
+  const v2 = { ...rest, version: 2, vault };
+  await Store.put(COLLECTIONS.identity, v2, { silent: true });
+
+  /* Confirmar persistencia: releer de IndexedDB y volver a descifrar lo guardado. */
+  const saved = await Store.get(COLLECTIONS.identity, SELF_KEY).catch(() => null);
+  let savedPriv = null;
+  try { savedPriv = saved && saved.vault ? await vaultOpen(saved.vault, passphrase) : null; } catch { savedPriv = null; }
+  if (!saved || !saved.vault || savedPriv !== id.priv || saved.fingerprint !== id.fingerprint) {
+    try { await Store.put(COLLECTIONS.identity, id, { silent: true }); } catch { /* se conserva lo guardado */ }
+    cache = { identity: id, keys: null };
+    throw vaultError('PERSISTENCE_FAILED', 'No se pudo confirmar la bóveda; se conservó la identidad original');
+  }
+  cache = { identity: saved, keys: null };
+  vaultState.priv = savedPriv;
+  vaultIdleBind(); vaultIdleReset();
+  Store.emit('identity', { action: 'protected', fingerprint: saved.fingerprint });
+  return saved;
+}
+
+/** Desbloquea (descifra a memoria). Lanza BAD_PASSPHRASE si la contraseña no es la correcta. */
+async function vaultUnlock(passphrase) {
+  const id = await Crypto.current();
+  if (!id || !id.vault) throw vaultError('NOT_PROTECTED', 'La identidad no está protegida');
+  const priv = await vaultOpen(id.vault, passphrase);
+  vaultState.priv = priv;
+  cache.keys = null;
+  vaultIdleBind(); vaultIdleReset();
+  return true;
+}
+
+/** Cambia la contraseña: nuevo sal e IV, misma privada; conserva huella. */
+async function vaultChangePassphrase(oldPassphrase, newPassphrase) {
+  const id = await Crypto.current();
+  if (!id || !id.vault) throw vaultError('NOT_PROTECTED', 'La identidad no está protegida');
+  if (typeof newPassphrase !== 'string' || newPassphrase.length < VAULT.minPassword) {
+    throw vaultError('WEAK_PASSPHRASE', `La contraseña debe tener al menos ${VAULT.minPassword} caracteres`);
+  }
+  const priv = await vaultOpen(id.vault, oldPassphrase);
+  const vault = await vaultSeal(priv, newPassphrase);
+  if ((await vaultOpen(vault, newPassphrase)) !== priv) throw vaultError('VAULT_VERIFY_FAILED', 'La verificación falló');
+  const next = { ...id, version: 2, vault };
+  await Store.put(COLLECTIONS.identity, next, { silent: true });
+  const saved = await Store.get(COLLECTIONS.identity, SELF_KEY).catch(() => null);
+  let check = null;
+  try { check = saved && saved.vault ? await vaultOpen(saved.vault, newPassphrase) : null; } catch { check = null; }
+  if (!saved || check !== priv) {
+    try { await Store.put(COLLECTIONS.identity, id, { silent: true }); } catch { /* se conserva lo guardado */ }
+    cache = { identity: id, keys: null };
+    throw vaultError('PERSISTENCE_FAILED', 'No se pudo confirmar el cambio de contraseña');
+  }
+  cache = { identity: saved, keys: null };
+  vaultState.priv = priv;
+  vaultIdleReset();
+  Store.emit('identity', { action: 'passphrase-changed' });
+  return saved;
+}
+
+/** Quita la protección (v2 → v1). Exige la contraseña. */
+async function vaultDowngrade(passphrase) {
+  const id = await Crypto.current();
+  if (!id || !id.vault) throw vaultError('NOT_PROTECTED', 'La identidad no está protegida');
+  const priv = await vaultOpen(id.vault, passphrase);
+  const { vault, ...rest } = id;
+  const v1 = { ...rest, priv, version: 1 };
+  await Store.put(COLLECTIONS.identity, v1, { silent: true });
+  const saved = await Store.get(COLLECTIONS.identity, SELF_KEY).catch(() => null);
+  if (!saved || saved.priv !== priv || saved.fingerprint !== id.fingerprint) {
+    try { await Store.put(COLLECTIONS.identity, id, { silent: true }); } catch { /* se conserva lo guardado */ }
+    cache = { identity: id, keys: null };
+    throw vaultError('PERSISTENCE_FAILED', 'No se pudo confirmar la retirada de la protección');
+  }
+  cache = { identity: saved, keys: null };
+  vaultState.priv = null; vaultIdleClear();
+  Store.emit('identity', { action: 'unprotected' });
+  return saved;
+}
+
 export const Crypto = {
   toB64, fromB64, canonical, sha256Hex, fingerprintOf,
+  vault: {
+    protect: vaultProtect, unlock: vaultUnlock, lock: vaultLock,
+    isUnlocked: () => !!vaultState.priv, isLocked: () => !!(cache.identity && cache.identity.vault && !vaultState.priv),
+    ensureUnlocked: vaultEnsureUnlocked, setUnlockPrompt: (fn) => { vaultUnlockPrompt = typeof fn === 'function' ? fn : null; },
+    changePassphrase: vaultChangePassphrase, downgrade: vaultDowngrade,
+    idleMs: VAULT.idleMs, minPassword: VAULT.minPassword,
+  },
 
   /** ¿Existe ya una identidad local? */
   async exists() { return !!(await Store.kv('nexus.identity', null)) || !!(await Store.get(COLLECTIONS.identity, SELF_KEY).catch(() => null)); },
@@ -120,6 +336,8 @@ export const Crypto = {
    * La clave privada nunca sale del dispositivo salvo exportación cifrada explícita.
    */
   async generate({ name = '', langs = [], areas = [] } = {}) {
+    vaultState.priv = null;
+    vaultIdleClear();
     const pair = await crypto.subtle.generateKey(ALGO, true, ['sign', 'verify']);
     const [pubJwk, privJwk] = await Promise.all([
       crypto.subtle.exportKey('jwk', pair.publicKey),
@@ -147,7 +365,13 @@ export const Crypto = {
     if (cache.keys) return cache.keys;
     const id = await Crypto.current();
     if (!id) throw new Error('No hay identidad NEXUS');
-    const keys = { publicKey: await importPub(id.pub), privateKey: await importPriv(id.priv) };
+    /* KZ-PANGEA-005: con registro v2 la privada solo existe descifrada en memoria. */
+    let privJwk = id.priv;
+    if (id.vault) {
+      if (!vaultState.priv) throw vaultError('IDENTITY_LOCKED', 'La identidad está bloqueada');
+      privJwk = vaultState.priv;
+    }
+    const keys = { publicKey: await importPub(id.pub), privateKey: await importPriv(privJwk) };
     cache.keys = keys;
     return keys;
   },
@@ -169,6 +393,9 @@ export const Crypto = {
   async sign(obj) {
     const id = await Crypto.current();
     if (!id) return null;
+    /* KZ-PANGEA-005: si la identidad está protegida y bloqueada, se pide la
+     * contraseña (diálogo que registra app.js) antes de firmar. */
+    if (id.vault) await vaultEnsureUnlocked();
     const { privateKey } = await Crypto.keys();
     const bytes = enc.encode(canonical(obj));
     const raw = await crypto.subtle.sign(SIGN_ALGO, privateKey, bytes);
@@ -243,9 +470,16 @@ export const Crypto = {
    * Formato propio "PANGEA-ID-1" — portable y auditable.
    */
   async exportIdentity(password, extra = {}) {
-    const id = await Crypto.current();
+    let id = await Crypto.current();
     if (!id) throw new Error('No hay identidad NEXUS que exportar');
     if (!password || password.length < 8) throw new Error('La contraseña debe tener al menos 8 caracteres');
+    /* KZ-PANGEA-005: desde una identidad protegida se exporta la identidad
+     * clásica (con su privada) dentro del archivo cifrado con `password`. */
+    if (id.vault) {
+      await vaultEnsureUnlocked();
+      const { vault, ...rest } = id;
+      id = { ...rest, priv: vaultState.priv, version: 1 };
+    }
     const salt = crypto.getRandomValues(new Uint8Array(16));
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const key = await Crypto.deriveKey(password, salt);
@@ -273,6 +507,8 @@ export const Crypto = {
     const parsed = JSON.parse(dec.decode(plain));
     const id = { ...parsed.identity, id: SELF_KEY };
     await Store.put(COLLECTIONS.identity, id, { silent: true });
+    vaultState.priv = null;
+    vaultIdleClear();
     cache = { identity: id, keys: null };
     Store.emit('identity', { action: 'imported', fingerprint: id.fingerprint });
     return id;
@@ -281,6 +517,8 @@ export const Crypto = {
   /** Elimina la identidad del dispositivo (irreversible sin respaldo). */
   async forget() {
     await Store.del(COLLECTIONS.identity, SELF_KEY, { silent: true });
+    vaultState.priv = null;
+    vaultIdleClear();
     cache = { identity: null, keys: null };
     Store.emit('identity', { action: 'forgotten' });
     return true;

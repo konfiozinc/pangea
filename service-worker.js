@@ -19,7 +19,7 @@
  *   · VERSION debe coincidir con la versión visible de la app (js/app.js).
  *   · Una versión nueva hace skipWaiting + clients.claim; las pestañas abiertas
  *     reciben SW_UPDATED y se les avisa para que recarguen (no se fuerza). */
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 const SHELL_CACHE = `pangea-shell-${VERSION}`;
 const DATA_CACHE = `pangea-data-${VERSION}`;
 const CDN_CACHE = `pangea-cdn-${VERSION}`;

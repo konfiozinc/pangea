@@ -28,7 +28,7 @@ import { h, icon, clear, scope, fmt, deviceTier, storageEstimate, download, read
  * pantalla. */
 import { MODULES, cargarModulo } from './modules/manifest.js';
 
-const VERSION = '1.1.0';   /* KZ-PANGEA-002 · F1 · debe coincidir con service-worker.js */
+const VERSION = '1.2.0';   /* KZ-PANGEA-005 · bóveda local · debe coincidir con service-worker.js */
 const ROUTES = ['home', ...MODULES.map((m) => m.id), 'profile', 'settings'];
 
 /* Alias de ruta: nombres alternativos que la gente escribe de forma natural.
@@ -102,7 +102,7 @@ export function toast(message, type = 'info', { timeout = 4200 } = {}) {
 
 /* --------------------------------------------------------------- Modales -- */
 
-export function openModal({ title = '', iconName = null, body = null, actions = [], size = '' } = {}) {
+export function openModal({ title = '', iconName = null, body = null, actions = [], size = '', onClose = null } = {}) {
   const s = scope(document);
   const bodyEl = h('div.modal-body');
   if (body) bodyEl.append(body);
@@ -112,13 +112,24 @@ export function openModal({ title = '', iconName = null, body = null, actions = 
     s.destroy();
     setTimeout(() => backdrop.remove(), 180);
     document.removeEventListener('keydown', onKey);
+    try { onClose?.(); } catch { /* cierre: no debe romper */ }
   };
   const onKey = (e) => { if (e.key === 'Escape') close(); };
 
   const foot = actions.length
     ? h('div.modal-foot', ...actions.map((a) => h('button.btn', {
         class: [a.variant || '', a.variant === 'primary' ? 'primary' : ''].join(' ').trim(),
-        onclick: async () => { const r = await a.onClick?.(); if (r !== false) close(); },
+        onclick: async () => {
+          try {
+            const r = await a.onClick?.();
+            if (r !== false) close();
+          } catch (e) {
+            /* KZ-PANGEA-005: si el usuario cancela el desbloqueo de la bóveda, se
+             * avisa y el modal sigue abierto para que no se pierda el formulario. */
+            if (e && e.code === 'IDENTITY_LOCKED') { toast(t('vault.operationCancelled'), 'warn'); return; }
+            throw e;
+          }
+        },
       }, a.iconName ? icon(a.iconName, 18) : null, a.label)))
     : null;
 
@@ -276,7 +287,7 @@ function markNav(route = state.route) {
 export const ctx = {
   t, h, icon, U, I18n, Store, Crypto, Engine, COLLECTIONS, LANGUAGES,
   state, VERSION,
-  toast, openModal, confirm: confirmDialog, ask: askDialog, navigate, currentRoute,
+  toast, openModal, confirm: confirmDialog, ask: askDialog, navigate, currentRoute, askVaultPassword,
   render, get viewEl() { return viewEl(); },
 
   /** Suscripción al almacén con limpieza automática por vista. */
@@ -1354,6 +1365,18 @@ async function boot() {
       ctx.refresh();
     });
 
+    /* KZ-PANGEA-005 · bóveda local: diálogo de desbloqueo y avisos. */
+    Crypto.vault.setUnlockPrompt(askVaultPassword);
+    window.addEventListener('pangea:vault-locked', (e) => {
+      if (e.detail && e.detail.reason === 'inactivity') {
+        toast(t('vault.lockedByInactivity'), 'info');
+        if (state.route === 'nexus') ctx.refresh();
+      }
+    });
+    window.addEventListener('unhandledrejection', (e) => {
+      if (e.reason && e.reason.code === 'IDENTITY_LOCKED') { e.preventDefault(); toast(t('vault.operationCancelled'), 'warn'); }
+    });
+
     if (!localStorage.getItem('pangea.onboard.v1')) setTimeout(showOnboarding, 420);
 
     window.addEventListener('online', () => { state.online = true; document.body.classList.remove('is-offline'); toast(t('state.online'), 'ok', { timeout: 2000 }); });
@@ -1510,6 +1533,44 @@ function showInstallPrompt() {  if (localStorage.getItem('pangea.install.dismiss
     }, icon('x', 16)),
   );
   document.body.append(el);
+}
+
+/* KZ-PANGEA-005 · Diálogo de desbloqueo de la bóveda local.
+ * Lo invoca Crypto.sign() (vía Crypto.vault.ensureUnlocked) cuando hay una
+ * identidad protegida y bloqueada. Devuelve true si desbloqueó, false si se
+ * canceló (el signo lanzará IDENTITY_LOCKED y la acción no se completa). */
+function askVaultPassword() {
+  return new Promise((resolve) => {
+    let settled = false;
+    const responder = (v) => { if (!settled) { settled = true; resolve(v); } };
+    const pw = h('input.input', { id: 'vault-unlock-pw', type: 'password', autocomplete: 'current-password',
+      'aria-label': t('field.password'), placeholder: t('field.password') });
+    const err = h('div.hint', { 'aria-live': 'polite' });
+    ctx.openModal({
+      title: t('vault.unlockTitle'), iconName: 'lock', size: 'narrow',
+      onClose: () => responder(false),
+      body: h('div.stack',
+        h('p.sm.dim', { text: t('vault.unlockBody') }),
+        h('div.field', h('label.label', { for: 'vault-unlock-pw' }, t('field.password')), pw),
+        err,
+      ),
+      actions: [
+        { label: t('action.cancel'), onClick: () => { responder(false); } },
+        { label: t('vault.unlock'), variant: 'primary', iconName: 'lock', onClick: async () => {
+            try {
+              await Crypto.vault.unlock(pw.value);
+              responder(true);
+              return true;
+            } catch (e) {
+              err.textContent = t('vault.wrongPassword');
+              pw.select?.();
+              return false;
+            }
+          } },
+      ],
+    });
+    setTimeout(() => pw.focus(), 120);
+  });
 }
 
 /* Mostrar el botón de cajón solo en pantallas pequeñas (evita duplicar CSS). */
