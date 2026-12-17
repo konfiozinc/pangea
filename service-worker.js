@@ -197,7 +197,10 @@ async function networkFirst(request, cacheName) {
 async function staleWhileRevalidate(request, cacheName, limit) {
   const cache = await caches.open(cacheName);
   const hit = await cache.match(request);
-  const network = fetch(request).then((res) => put(cacheName, request, res)).then(() => trim(cacheName, limit)).catch(() => null);
+  const network = fetch(request)
+    .then((res) => put(cacheName, request, res))
+    .then(async (res) => { await trim(cacheName, limit); return res; })
+    .catch(() => null);
   if (hit) { void network; return hit; }
   const res = await network;
   if (res) return res;
