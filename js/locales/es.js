@@ -670,6 +670,7 @@ export default {
   "reports.title": "Reportes",
   "reports.sub": "Reportes ciudadanos con seguimiento y trazabilidad",
   "reports.demoTitle": "Modo demostración (simulación local)",
+  "reports.demoStamp": "MODO DEMOSTRACIÓN",
   "reports.demoBody": "Los cambios de estado son una simulación local para probar la máquina de estados. En F3 los harán personas con roles autorizados. El ciudadano no puede marcar «Atendido».",
   "reports.demoDisable": "Desactivar demostración",
   "reports.demoEnable": "Activar demostración",

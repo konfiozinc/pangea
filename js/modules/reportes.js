@@ -64,6 +64,11 @@ const ERROR_KEY = {
   CONTACT_INVALID: 'reports.errLocation',
 };
 
+/* Valores FIJOS de la simulación local: nunca son una organización ni una
+ * persona real; no se leen de campos editables (no se puede "asignar"). */
+const DEMO_ORG = 'demo:organizacion';
+const DEMO_UID = 'demo:responsable';
+
 export default {
   id: 'reportes', icon: 'flag', accent: 'amber',
   titleKey: 'reports.title', subKey: 'reports.sub',
@@ -112,14 +117,16 @@ export default {
 
       /* Modo demostración: SIEMPRE etiquetado como simulación local. */
       view.append(h('div.card', h('div.card-body.row.between.gap-3',
-        h('div', h('strong', { text: t('reports.demoTitle') }), h('div.sm.dim', { text: t('reports.demoBody') })),
+        h('div',
+          h('div.row.gap-2.wrap', h('span.badge.warn', { text: t('reports.demoStamp') }), h('strong', { text: t('reports.demoTitle') })),
+          h('div.sm.dim', { text: t('reports.demoBody') })),
         h('button.btn.sm', {
           'aria-pressed': demo ? 'true' : 'false',
           onclick: () => { demo = !demo; pintar(); },
         }, icon('spark', 15), demo ? t('reports.demoDisable') : t('reports.demoEnable')),
       )));
       if (demo) {
-        view.append(h('div.banner.warn', icon('spark', 20), h('div', h('strong', { text: t('reports.demoTitle') }),
+        view.append(h('div.banner.warn', icon('spark', 20), h('div', h('strong', { text: t('reports.demoStamp') }),
           h('div.sm', { text: t('reports.demoActive') }))));
       }
 
@@ -349,6 +356,10 @@ export default {
       if (!rec) { ctx.toast(t('reports.notFound'), 'warn'); return; }
       let m;
       const contenido = h('div.stack');
+      if (demo) {
+        contenido.append(h('div.banner.warn', icon('spark', 18), h('div',
+          h('strong', { text: t('reports.demoStamp') }), h('div.sm', { text: t('reports.demoPanelHint') }))));
+      }
       contenido.append(
         h('div.row.gap-2.wrap', estadoChip(rec.status), h('span.badge', { text: rec.id })),
         h('h3', { text: rec.title }),
@@ -405,7 +416,7 @@ export default {
     /* ------------------------------------------- panel de demostración ---- */
     function panelDemo(rec, reabrir) {
       const panel = h('div.card', h('div.card-body.stack',
-        h('h4', { text: t('reports.demoPanelTitle') }),
+        h('h4', { text: t('reports.demoStamp') + ' · ' + t('reports.demoPanelTitle') }),
         h('p.hint', { text: t('reports.demoPanelHint') }),
       ));
       const allowed = allowedTransitions(rec.status);
@@ -442,7 +453,7 @@ export default {
         if (await ejecutarTransicion(rec, cambio)) reabrir();
       });
       return h('div.stack',
-        h('h5', { text: t('reports.confirmAttendedTitle') }),
+        h('h5', { text: t('reports.demoStamp') + ' · ' + t('reports.confirmAttendedTitle') }),
         h('div.field', h('label', { text: t('reports.evidence') }), evTa),
         h('div.field', h('label', { text: t('reports.note') }), notaTa),
         btn, motivo);
@@ -470,13 +481,13 @@ export default {
         fields.catSel = catSel; fields.sevSel = sevSel;
         fields.push(h('div.field', h('label', { text: t('reports.note') }), ta));
       } else if (to === 'canalizado') {
-        const org = h('input.input', { type: 'text', 'aria-label': t('reports.org'), placeholder: t('reports.orgPh') });
-        org.value = rec.assignedOrgId || 'demo:organizacion';
+        const org = h('input.input', { type: 'text', 'aria-label': t('reports.org'), readOnly: true });
+        org.value = DEMO_ORG;
         fields.push(h('div.field', h('label', { text: t('reports.org') }), org, h('p.hint', { text: t('reports.demoValueHint') })));
         fields.org = org;
       } else if (to === 'en_seguimiento') {
-        const uid = h('input.input', { type: 'text', 'aria-label': t('reports.responsible'), placeholder: t('reports.responsiblePh') });
-        uid.value = rec.assignedUid || 'demo:responsable';
+        const uid = h('input.input', { type: 'text', 'aria-label': t('reports.responsible'), readOnly: true });
+        uid.value = DEMO_UID;
         fields.push(h('div.field', h('label', { text: t('reports.responsible') }), uid, h('p.hint', { text: t('reports.demoValueHint') })));
         fields.uid = uid;
         fields.push(h('div.field', h('label', { text: t('reports.note') }), ta, h('p.hint', { text: t('reports.noteRequired') })));
@@ -505,7 +516,7 @@ export default {
 
       cont.append(h('p.sm.dim', { text: t('reports.simulateTitle', { state: t('reports.states.' + to) }) }), ...fields, err);
       const m = ctx.openModal({
-        title: t('reports.simulateModalTitle'), iconName: 'spark', size: 'narrow', body: cont,
+        title: t('reports.demoStamp') + ' · ' + t('reports.simulateModalTitle'), iconName: 'spark', size: 'narrow', body: cont,
         actions: [
           { label: t('action.cancel') },
           { label: t('reports.simulateConfirm'), variant: 'primary', iconName: 'play', onClick: async () => {
@@ -518,8 +529,9 @@ export default {
                   cambio.severity = fields.sevSel.value || 'sin_evaluar';
                   if (cambio.category === UNCLASSIFIED) throw new ReportError('CATEGORY_REQUIRED');
                 }
-                if (to === 'canalizado') cambio.assignedOrgId = fields.org.value.trim();
-                if (to === 'en_seguimiento') cambio.assignedUid = fields.uid.value.trim();
+                /* Valores fijos de la simulación: NO se leen de campos editables. */
+                if (to === 'canalizado') cambio.assignedOrgId = DEMO_ORG;
+                if (to === 'en_seguimiento') cambio.assignedUid = DEMO_UID;
                 if (to === 'cerrado') {
                   cambio.resolution = fields.resSel.value;
                   if (cambio.resolution === 'duplicado') cambio.duplicateOf = fields.dupSel.value;

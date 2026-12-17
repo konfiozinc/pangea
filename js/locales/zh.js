@@ -670,6 +670,7 @@ export default {
   "reports.title": "报告",
   "reports.sub": "具有监控和可追溯性的公民报告",
   "reports.demoTitle": "演示模式（本地模拟）",
+  "reports.demoStamp": "演示模式",
   "reports.demoBody": "状态变化是测试状态机的本地模拟。在 F3 中，这些工作将由具有授权角色的人员来完成。公民不能标记“已参加”。",
   "reports.demoDisable": "停用演示",
   "reports.demoEnable": "激活演示",

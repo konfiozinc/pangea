@@ -650,6 +650,7 @@ export default {
   "reports.title": "Reports",
   "reports.sub": "Citizen reports with monitoring and traceability",
   "reports.demoTitle": "Demo mode (local simulation)",
+  "reports.demoStamp": "DEMO MODE",
   "reports.demoBody": "State changes are a local simulation to test the state machine. In F3 they will be done by people with authorized roles. The citizen cannot mark “Attended”.",
   "reports.demoDisable": "Deactivate demo",
   "reports.demoEnable": "Activate demo",
