@@ -28,7 +28,7 @@ import { h, icon, clear, scope, fmt, deviceTier, storageEstimate, download, read
  * pantalla. */
 import { MODULES, cargarModulo } from './modules/manifest.js';
 
-const VERSION = '1.2.0';   /* KZ-PANGEA-005 · bóveda local · debe coincidir con service-worker.js */
+const VERSION = '1.3.0';   /* KZ-PANGEA-007 · F2 reportes · debe coincidir con service-worker.js */
 const ROUTES = ['home', ...MODULES.map((m) => m.id), 'profile', 'settings'];
 
 /* Alias de ruta: nombres alternativos que la gente escribe de forma natural.
@@ -507,6 +507,11 @@ async function renderHome(host) {
         h('button.btn.aurora.lg', {
           onclick: () => navigate('simple'),
         }, icon('handshake', 20), t('nav.simple')),
+
+        /* KZ-PANGEA-007 · F2 · entrada destacada a «Reportar una situación». */
+        h('button.btn.primary.lg', {
+          onclick: () => navigate('reportes'),
+        }, icon('flag', 20), t('reports.cta')),
 
         h('div.need-block',
           h('h2.need-title', { text: t('home.needTitle') }),

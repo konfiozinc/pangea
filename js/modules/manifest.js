@@ -64,6 +64,11 @@ export const MODULES = [
     id: 'nexus', icon: 'id', accent: 'indigo',
     titleKey: 'nexus.title', subKey: 'nexus.sub', file: 'nexus-id.js',
   },
+  {
+    /* KZ-PANGEA-007 · F2 · núcleo de reportes (local-first, sin backend). */
+    id: 'reportes', icon: 'flag', accent: 'amber',
+    titleKey: 'reports.title', subKey: 'reports.sub', file: 'reportes.js',
+  },
 ];
 
 /** Ficha de un módulo por su identificador, o null si no existe. */

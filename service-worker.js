@@ -19,7 +19,7 @@
  *   · VERSION debe coincidir con la versión visible de la app (js/app.js).
  *   · Una versión nueva hace skipWaiting + clients.claim; las pestañas abiertas
  *     reciben SW_UPDATED y se les avisa para que recarguen (no se fuerza). */
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 const SHELL_CACHE = `pangea-shell-${VERSION}`;
 const DATA_CACHE = `pangea-data-${VERSION}`;
 const CDN_CACHE = `pangea-cdn-${VERSION}`;
@@ -49,6 +49,7 @@ const SHELL = [
   './js/i18n.js',
   './js/engine.js',
   './js/utils.js',
+  './js/reports-model.js',
 
   /* La ficha va ANTES que los módulos, y es la más importante de todas: app.js
    * la importa siempre, así que si falta, la aplicación no arranca. Los módulos
@@ -63,6 +64,7 @@ const SHELL = [
   './js/modules/sos.js',
   './js/modules/agente.js',
   './js/modules/nexus-id.js',
+  './js/modules/reportes.js',
 
   './js/workers/embeddings.worker.js',
   './js/workers/sync.worker.js',

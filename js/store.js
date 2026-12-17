@@ -23,10 +23,13 @@ export const COLLECTIONS = Object.freeze({
   settings: 'settings',        // KV: preferencias, tema, idioma
   identity: 'identity',        // NEXUS ID · claves (privada cifrada si aplica)
   telemetry: 'telemetry',      // Telemetría ética local (visible y borrable)
+  reports: 'reports',          // REPORTES (KZ-PANGEA-007 · F2) · núcleo local
 });
 
 const DB_NAME = 'pangea';
-const DB_VERSION = 1;
+/* v2 · KZ-PANGEA-007: añade el almacén `reports`. El upgrade SOLO crea los
+ * almacenes que falten: no borra ni reescribe los datos existentes. */
+const DB_VERSION = 2;
 const ALL = Object.values(COLLECTIONS);
 
 /* ------------------------------------------------------------- Motor IDB --- */
