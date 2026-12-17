@@ -211,6 +211,7 @@ export default {
   'lingua.micDenied': 'تم رفض الإذن باستخدام الميكروفون.',
   'lingua.translating': 'جارٍ الترجمة…',
   'lingua.offlineNotice': 'دون اتصال: يُستخدم محرك الترجمة المحلي القائم على العبارات.',
+  'lingua.serviceFail': 'لم تستجب خدمة الترجمة الخارجية. يُعرض النص الأصلي.',
   'lingua.conversationHint': 'شخصان، لغتان، جهاز واحد. تُترجم كل مداخلة على الفور.',
   'lingua.turnA': 'الشخص أ',
   'lingua.turnB': 'الشخص ب',

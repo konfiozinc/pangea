@@ -211,6 +211,7 @@ export default {
   'lingua.micDenied': 'माइक्रोफ़ोन की अनुमति अस्वीकृत।',
   'lingua.translating': 'अनुवाद हो रहा है…',
   'lingua.offlineNotice': 'ऑफ़लाइन: वाक्य-आधारित लोकल अनुवाद इंजन इस्तेमाल हो रहा है।',
+  'lingua.serviceFail': 'बाहरी अनुवाद सेवा ने जवाब नहीं दिया। मूल पाठ दिखाया गया है।',
   'lingua.conversationHint': 'दो लोग, दो भाषाएँ, एक डिवाइस। हर बारी तुरंत अनूदित होती है।',
   'lingua.turnA': 'व्यक्ति अ',
   'lingua.turnB': 'व्यक्ति ब',

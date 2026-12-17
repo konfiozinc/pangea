@@ -211,6 +211,7 @@ export default {
   'lingua.micDenied': '麦克风权限被拒绝。',
   'lingua.translating': '翻译中…',
   'lingua.offlineNotice': '当前离线：正在使用本地逐句翻译引擎。',
+  'lingua.serviceFail': '外部翻译服务没有响应。显示原文。',
   'lingua.conversationHint': '两个人，两种语言，一台设备。每一轮对话都即时互译。',
   'lingua.turnA': '甲',
   'lingua.turnB': '乙',

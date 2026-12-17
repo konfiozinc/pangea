@@ -211,6 +211,7 @@ export default {
   'lingua.micDenied': 'Accès au microphone refusé.',
   'lingua.translating': 'Traduction en cours…',
   'lingua.offlineNotice': 'Hors ligne : le moteur de traduction local par phrases est utilisé.',
+  'lingua.serviceFail': 'Le service de traduction externe n\'a pas répondu. Le texte original est affiché.',
   'lingua.conversationHint': 'Deux personnes, deux langues, un seul appareil. Chaque tour est traduit instantanément.',
   'lingua.turnA': 'Personne A',
   'lingua.turnB': 'Personne B',

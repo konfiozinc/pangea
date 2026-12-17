@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>PANGEA · plantilla de la imagen Open Graph (1200×630)</title>
+<style>
+@font-face { font-family: "Inter"; font-weight: 400; src: url("../assets/fonts/Inter-400-latin.woff2") format("woff2"); }
+@font-face { font-family: "Inter"; font-weight: 600; src: url("../assets/fonts/Inter-600-latin.woff2") format("woff2"); }
+@font-face { font-family: "Inter"; font-weight: 800; src: url("../assets/fonts/Inter-800-latin.woff2") format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-weight: 400; src: url("../assets/fonts/JetBrainsMono-400-latin.woff2") format("woff2"); }
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 1200px; height: 630px; overflow: hidden; }
+body {
+  position: relative; font-family: "Inter", sans-serif; color: #EAF0FF; background: #0A0E1A;
+  background-image:
+    radial-gradient(60% 80% at 88% 18%, rgba(99, 102, 241, .42), transparent 62%),
+    radial-gradient(50% 70% at 6% 96%, rgba(6, 182, 212, .30), transparent 62%),
+    radial-gradient(40% 50% at 70% 100%, rgba(16, 185, 129, .20), transparent 70%),
+    linear-gradient(135deg, #0A0E1A 0%, #0E1528 55%, #0A0E1A 100%);
+  display: grid; grid-template-columns: 1fr auto; align-items: center; padding: 64px 72px;
+}
+.brandline { display: flex; align-items: center; gap: 16px; font-family: "JetBrains Mono", monospace; font-size: 15px;
+  letter-spacing: .32em; text-transform: uppercase; color: #93A0BC; margin-bottom: 34px; }
+.brandline i { display: block; width: 46px; height: 2px; background: linear-gradient(90deg, #6366F1, #06B6D4); }
+h1 { font-weight: 800; font-size: 150px; line-height: .88; letter-spacing: .06em; color: #FFFFFF; }
+h1 span { color: #8FA6FF; }
+.tag { margin-top: 30px; font-weight: 600; font-size: 41px; line-height: 1.16; max-width: 760px; color: #DCE6FF; }
+.tag b { color: #7DD3FC; font-weight: 600; }
+.chips { display: flex; gap: 12px; margin-top: 34px; flex-wrap: wrap; }
+.chips span { font-size: 19px; letter-spacing: .03em; padding: 9px 16px; border-radius: 99px;
+  border: 1px solid rgba(147, 160, 188, .38); color: #B7C4DE; background: rgba(10, 14, 26, .35); }
+.url { position: absolute; left: 72px; bottom: 42px; font-family: "JetBrains Mono", monospace; font-size: 20px; color: #93A0BC; letter-spacing: .02em; }
+.url b { color: #EAF0FF; font-weight: 400; }
+.mark { width: 300px; height: 300px; border-radius: 80px; display: grid; place-items: center;
+  background: linear-gradient(135deg, #6366F1, #8B5CF6 36%, #06B6D4 72%, #10B981);
+  box-shadow: 0 40px 120px -30px rgba(99, 102, 241, .9); }
+.mark svg { width: 170px; height: 170px; }
+.corner { position: absolute; right: 72px; top: 56px; font-size: 17px; letter-spacing: .22em; text-transform: uppercase; color: #93A0BC;
+  font-family: "JetBrains Mono", monospace; text-align: right; line-height: 1.8; }
+</style>
+</head>
+<body>
+  <div>
+    <div class="brandline"><i></i> KONFÍO ZINC · PWA LOCAL-FIRST</div>
+    <h1>PANGEA<span>.</span></h1>
+    <p class="tag">Coordinación real, <b>también sin conexión</b>.</p>
+    <div class="chips"><span>Alertas comunitarias</span><span>Saberes</span><span>Verificación</span><span>Ayuda entre personas</span></div>
+    <div class="url"><b>konfiozinc.github.io/pangea</b></div>
+  </div>
+  <div class="mark" aria-hidden="true">
+    <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.15" stroke-linecap="round">
+      <circle cx="12" cy="12" r="9"></circle>
+      <path d="M3.4 9h17.2M3.4 15h17.2M12 3c-2.5 2.6-3.8 5.6-3.8 9s1.3 6.4 3.8 9c2.5-2.6 3.8-5.6 3.8-9S14.5 5.6 12 3Z"></path>
+    </svg>
+  </div>
+  <div class="corner">v1.1.0<br>offline-first</div>
+</body>
+</html>

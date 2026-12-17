@@ -211,6 +211,7 @@ export default {
   'lingua.micDenied': 'Permissão de microfone negada.',
   'lingua.translating': 'Traduzindo…',
   'lingua.offlineNotice': 'Sem conexão: usamos o motor de tradução local por frases.',
+  'lingua.serviceFail': 'O serviço de tradução externo não respondeu. O texto original é mostrado.',
   'lingua.conversationHint': 'Duas pessoas, dois idiomas, um dispositivo. Cada turno é traduzido na hora.',
   'lingua.turnA': 'Pessoa A',
   'lingua.turnB': 'Pessoa B',

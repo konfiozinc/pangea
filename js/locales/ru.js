@@ -211,6 +211,7 @@ export default {
   'lingua.micDenied': 'Доступ к микрофону отклонён.',
   'lingua.translating': 'Переводим…',
   'lingua.offlineNotice': 'Нет связи: используется локальный движок перевода по фразам.',
+  'lingua.serviceFail': 'Внешний сервис перевода не ответил. Показан исходный текст.',
   'lingua.conversationHint': 'Два человека, два языка, одно устройство. Каждая реплика переводится сразу.',
   'lingua.turnA': 'Человек А',
   'lingua.turnB': 'Человек Б',

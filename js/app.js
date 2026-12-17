@@ -28,7 +28,7 @@ import { h, icon, clear, scope, fmt, deviceTier, storageEstimate, download, read
  * pantalla. */
 import { MODULES, cargarModulo } from './modules/manifest.js';
 
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';   /* KZ-PANGEA-002 · F1 · debe coincidir con service-worker.js */
 const ROUTES = ['home', ...MODULES.map((m) => m.id), 'profile', 'settings'];
 
 /* Alias de ruta: nombres alternativos que la gente escribe de forma natural.
@@ -244,9 +244,11 @@ async function render() {
     if (pref === 'neural' && !state.engineWarm) {
       state.engineWarm = true;
       Engine.warmup().catch(() => { /* degradación silenciosa al motor local */ });
-    } else if (pref === null) {
-      askNeuralEngine();
     }
+    /* KZ-PANGEA-002 · F1: si no hay preferencia guardada ya NO se interrumpe al
+     * entrar. El aviso del modelo de 20 MB bloqueaba el primer uso de SYNAPSE y
+     * AGENTE. El motor local (n-gramas) responde por defecto y el neuronal se
+     * elige en Ajustes › Rendimiento, donde el ajuste ya existía. */
   }
   document.getElementById('main')?.focus({ preventScroll: true });
   window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
@@ -1131,7 +1133,17 @@ function showOnboarding() {
     s.destroy();
     if (!(await Crypto.current())) {
       const create = await confirmDialog({ title: t('nexus.noIdentity'), body: t('nexus.noIdentityBody'), confirmLabel: t('nexus.createIdentity') });
-      if (create) navigate('nexus');
+      if (create) {
+        /* KZ-PANGEA-002 · F1: crear la identidad en ESTE paso. Antes el botón
+         * solo navegaba a NEXUS ID y había que pulsar «Crear mi identidad» una
+         * segunda vez: dos clics para el gesto más repetido del arranque. */
+        try {
+          const rec = await Crypto.generate({});
+          state.identity = rec;
+          toast(t('toast.identityCreated', { fp: rec.fingerprint }), 'ok');
+        } catch (e) { toast(String((e && e.message) || e), 'err'); }
+        navigate('nexus');
+      }
     }
   }
 
@@ -1479,33 +1491,9 @@ async function refreshIdentityChip() {
   }
 }
 
-/* Pregunta una única vez si descargar el modelo neuronal. La respuesta se
- * guarda y se respeta para siempre; se puede cambiar en Ajustes. */
-let enginePromptOpen = false;
-function askNeuralEngine() {
-  if (enginePromptOpen) return;
-  enginePromptOpen = true;
-  const close = () => { el.remove(); enginePromptOpen = false; };
-  const el = h('div.install-prompt', { role: 'dialog', 'aria-label': t('home.engineTitle') },
-    icon('spark', 22),
-    h('div.grow',
-      h('div.sm.bold', { text: t('home.engineTitle') }),
-      h('div.tiny.dim', { text: `${t('home.engineModel')} · ~20 MB · ${t('home.engineLocal')}` }),
-    ),
-    h('button.btn.primary.sm', {
-      onclick: async () => {
-        close();
-        await Store.setKv('pref.engine', 'neural');
-        state.engineWarm = true;
-        Engine.warmup().catch(() => toast(t('synapse.engineFallback'), 'warn'));
-      },
-    }, t('action.start')),
-    h('button.btn.sm', {
-      onclick: async () => { close(); await Store.setKv('pref.engine', 'local'); toast(t('synapse.engineLocal'), 'info', { timeout: 2200 }); },
-    }, t('action.skip')),
-  );
-  document.body.append(el);
-}
+/* KZ-PANGEA-002 · F1: se retiró askNeuralEngine(). El modelo neuronal (~20 MB)
+ * se elige ahora SOLO desde Ajustes › Rendimiento; no hay aviso automático al
+ * entrar en SYNAPSE ni en AGENTE. */
 
 function showInstallPrompt() {  if (localStorage.getItem('pangea.install.dismissed')) return;
   const el = h('div.install-prompt', { role: 'dialog' },

@@ -200,6 +200,7 @@ export default {
   'lingua.micDenied': 'Microphone permission denied.',
   'lingua.translating': 'Translating…',
   'lingua.offlineNotice': 'Offline: the local phrase engine is being used.',
+  'lingua.serviceFail': 'The external translation service did not respond. The original text is shown.',
   'lingua.conversationHint': 'Two people, two languages, one device. Each turn is translated instantly.',
   'lingua.turnA': 'Person A',
   'lingua.turnB': 'Person B',
