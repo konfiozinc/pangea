@@ -343,6 +343,13 @@ export default {
         state.listening ? h('span.sm.dim', { text: ctx.t('lingua.listening') }) : h('span.sm.dim', { text: ctx.t('lingua.listeningHint') }),
       ));
 
+      /* KZ-PANGEA-002 · F1: si la traducción no llegó (API externa caída o sin
+       * conexión) decirlo de forma persistente, no solo con un toast fugaz. */
+      if (!state.busy && state.source === 'none' && state.output) {
+        host.append(h('div.banner.warn.mt-3', icon('globe', 18), h('div',
+          h('strong', { text: ctx.t(isOnline() ? 'lingua.serviceFail' : 'lingua.offlineNotice') }))));
+      }
+
       if (!SpeechRec) host.append(h('div.banner.warn.mt-4', icon('mic', 20), h('div', h('strong', { text: ctx.t('lingua.notSupported') }))));
     }
 

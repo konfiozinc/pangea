@@ -12,7 +12,14 @@
  * ni respuestas opacas de origen cruzado sin control.
  * ==========================================================================*/
 
-const VERSION = '1.0.0';
+/* KZ-PANGEA-002 · F1 · POLÍTICA DE VERSIÓN:
+ *   · Toda entrega que cambie el armazón (HTML, CSS, JS, iconos, datos) DEBE
+ *     subir VERSION. Las cachés llevan la versión en el nombre: al activarse
+ *     una nueva, `activate` borra las anteriores y no se mezclan dos shells.
+ *   · VERSION debe coincidir con la versión visible de la app (js/app.js).
+ *   · Una versión nueva hace skipWaiting + clients.claim; las pestañas abiertas
+ *     reciben SW_UPDATED y se les avisa para que recarguen (no se fuerza). */
+const VERSION = '1.2.0';
 const SHELL_CACHE = `pangea-shell-${VERSION}`;
 const DATA_CACHE = `pangea-data-${VERSION}`;
 const CDN_CACHE = `pangea-cdn-${VERSION}`;
@@ -35,6 +42,8 @@ const SHELL = [
   './css/modules.css',
 
   './js/app.js',
+  './js/pwa-register.js',
+  './js/offline.js',
   './js/store.js',
   './js/crypto.js',
   './js/i18n.js',
@@ -76,6 +85,7 @@ const SHELL = [
   './assets/icons/icon-192.png',
   './assets/icons/icon-512.png',
   './assets/icons/icon-maskable-512.png',
+  './assets/img/og-pangea.png',
   './assets/audio/notificacion.wav',
 ];
 

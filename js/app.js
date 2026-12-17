@@ -28,7 +28,7 @@ import { h, icon, clear, scope, fmt, deviceTier, storageEstimate, download, read
  * pantalla. */
 import { MODULES, cargarModulo } from './modules/manifest.js';
 
-const VERSION = '1.0.0';
+const VERSION = '1.2.0';   /* KZ-PANGEA-005 · bóveda local · debe coincidir con service-worker.js */
 const ROUTES = ['home', ...MODULES.map((m) => m.id), 'profile', 'settings'];
 
 /* Alias de ruta: nombres alternativos que la gente escribe de forma natural.
@@ -102,7 +102,7 @@ export function toast(message, type = 'info', { timeout = 4200 } = {}) {
 
 /* --------------------------------------------------------------- Modales -- */
 
-export function openModal({ title = '', iconName = null, body = null, actions = [], size = '' } = {}) {
+export function openModal({ title = '', iconName = null, body = null, actions = [], size = '', onClose = null } = {}) {
   const s = scope(document);
   const bodyEl = h('div.modal-body');
   if (body) bodyEl.append(body);
@@ -112,13 +112,24 @@ export function openModal({ title = '', iconName = null, body = null, actions = 
     s.destroy();
     setTimeout(() => backdrop.remove(), 180);
     document.removeEventListener('keydown', onKey);
+    try { onClose?.(); } catch { /* cierre: no debe romper */ }
   };
   const onKey = (e) => { if (e.key === 'Escape') close(); };
 
   const foot = actions.length
     ? h('div.modal-foot', ...actions.map((a) => h('button.btn', {
         class: [a.variant || '', a.variant === 'primary' ? 'primary' : ''].join(' ').trim(),
-        onclick: async () => { const r = await a.onClick?.(); if (r !== false) close(); },
+        onclick: async () => {
+          try {
+            const r = await a.onClick?.();
+            if (r !== false) close();
+          } catch (e) {
+            /* KZ-PANGEA-005: si el usuario cancela el desbloqueo de la bóveda, se
+             * avisa y el modal sigue abierto para que no se pierda el formulario. */
+            if (e && e.code === 'IDENTITY_LOCKED') { toast(t('vault.operationCancelled'), 'warn'); return; }
+            throw e;
+          }
+        },
       }, a.iconName ? icon(a.iconName, 18) : null, a.label)))
     : null;
 
@@ -244,9 +255,11 @@ async function render() {
     if (pref === 'neural' && !state.engineWarm) {
       state.engineWarm = true;
       Engine.warmup().catch(() => { /* degradación silenciosa al motor local */ });
-    } else if (pref === null) {
-      askNeuralEngine();
     }
+    /* KZ-PANGEA-002 · F1: si no hay preferencia guardada ya NO se interrumpe al
+     * entrar. El aviso del modelo de 20 MB bloqueaba el primer uso de SYNAPSE y
+     * AGENTE. El motor local (n-gramas) responde por defecto y el neuronal se
+     * elige en Ajustes › Rendimiento, donde el ajuste ya existía. */
   }
   document.getElementById('main')?.focus({ preventScroll: true });
   window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
@@ -274,7 +287,7 @@ function markNav(route = state.route) {
 export const ctx = {
   t, h, icon, U, I18n, Store, Crypto, Engine, COLLECTIONS, LANGUAGES,
   state, VERSION,
-  toast, openModal, confirm: confirmDialog, ask: askDialog, navigate, currentRoute,
+  toast, openModal, confirm: confirmDialog, ask: askDialog, navigate, currentRoute, askVaultPassword,
   render, get viewEl() { return viewEl(); },
 
   /** Suscripción al almacén con limpieza automática por vista. */
@@ -1131,7 +1144,17 @@ function showOnboarding() {
     s.destroy();
     if (!(await Crypto.current())) {
       const create = await confirmDialog({ title: t('nexus.noIdentity'), body: t('nexus.noIdentityBody'), confirmLabel: t('nexus.createIdentity') });
-      if (create) navigate('nexus');
+      if (create) {
+        /* KZ-PANGEA-002 · F1: crear la identidad en ESTE paso. Antes el botón
+         * solo navegaba a NEXUS ID y había que pulsar «Crear mi identidad» una
+         * segunda vez: dos clics para el gesto más repetido del arranque. */
+        try {
+          const rec = await Crypto.generate({});
+          state.identity = rec;
+          toast(t('toast.identityCreated', { fp: rec.fingerprint }), 'ok');
+        } catch (e) { toast(String((e && e.message) || e), 'err'); }
+        navigate('nexus');
+      }
     }
   }
 
@@ -1342,6 +1365,18 @@ async function boot() {
       ctx.refresh();
     });
 
+    /* KZ-PANGEA-005 · bóveda local: diálogo de desbloqueo y avisos. */
+    Crypto.vault.setUnlockPrompt(askVaultPassword);
+    window.addEventListener('pangea:vault-locked', (e) => {
+      if (e.detail && e.detail.reason === 'inactivity') {
+        toast(t('vault.lockedByInactivity'), 'info');
+        if (state.route === 'nexus') ctx.refresh();
+      }
+    });
+    window.addEventListener('unhandledrejection', (e) => {
+      if (e.reason && e.reason.code === 'IDENTITY_LOCKED') { e.preventDefault(); toast(t('vault.operationCancelled'), 'warn'); }
+    });
+
     if (!localStorage.getItem('pangea.onboard.v1')) setTimeout(showOnboarding, 420);
 
     window.addEventListener('online', () => { state.online = true; document.body.classList.remove('is-offline'); toast(t('state.online'), 'ok', { timeout: 2000 }); });
@@ -1479,33 +1514,9 @@ async function refreshIdentityChip() {
   }
 }
 
-/* Pregunta una única vez si descargar el modelo neuronal. La respuesta se
- * guarda y se respeta para siempre; se puede cambiar en Ajustes. */
-let enginePromptOpen = false;
-function askNeuralEngine() {
-  if (enginePromptOpen) return;
-  enginePromptOpen = true;
-  const close = () => { el.remove(); enginePromptOpen = false; };
-  const el = h('div.install-prompt', { role: 'dialog', 'aria-label': t('home.engineTitle') },
-    icon('spark', 22),
-    h('div.grow',
-      h('div.sm.bold', { text: t('home.engineTitle') }),
-      h('div.tiny.dim', { text: `${t('home.engineModel')} · ~20 MB · ${t('home.engineLocal')}` }),
-    ),
-    h('button.btn.primary.sm', {
-      onclick: async () => {
-        close();
-        await Store.setKv('pref.engine', 'neural');
-        state.engineWarm = true;
-        Engine.warmup().catch(() => toast(t('synapse.engineFallback'), 'warn'));
-      },
-    }, t('action.start')),
-    h('button.btn.sm', {
-      onclick: async () => { close(); await Store.setKv('pref.engine', 'local'); toast(t('synapse.engineLocal'), 'info', { timeout: 2200 }); },
-    }, t('action.skip')),
-  );
-  document.body.append(el);
-}
+/* KZ-PANGEA-002 · F1: se retiró askNeuralEngine(). El modelo neuronal (~20 MB)
+ * se elige ahora SOLO desde Ajustes › Rendimiento; no hay aviso automático al
+ * entrar en SYNAPSE ni en AGENTE. */
 
 function showInstallPrompt() {  if (localStorage.getItem('pangea.install.dismissed')) return;
   const el = h('div.install-prompt', { role: 'dialog' },
@@ -1522,6 +1533,44 @@ function showInstallPrompt() {  if (localStorage.getItem('pangea.install.dismiss
     }, icon('x', 16)),
   );
   document.body.append(el);
+}
+
+/* KZ-PANGEA-005 · Diálogo de desbloqueo de la bóveda local.
+ * Lo invoca Crypto.sign() (vía Crypto.vault.ensureUnlocked) cuando hay una
+ * identidad protegida y bloqueada. Devuelve true si desbloqueó, false si se
+ * canceló (el signo lanzará IDENTITY_LOCKED y la acción no se completa). */
+function askVaultPassword() {
+  return new Promise((resolve) => {
+    let settled = false;
+    const responder = (v) => { if (!settled) { settled = true; resolve(v); } };
+    const pw = h('input.input', { id: 'vault-unlock-pw', type: 'password', autocomplete: 'current-password',
+      'aria-label': t('field.password'), placeholder: t('field.password') });
+    const err = h('div.hint', { 'aria-live': 'polite' });
+    ctx.openModal({
+      title: t('vault.unlockTitle'), iconName: 'lock', size: 'narrow',
+      onClose: () => responder(false),
+      body: h('div.stack',
+        h('p.sm.dim', { text: t('vault.unlockBody') }),
+        h('div.field', h('label.label', { for: 'vault-unlock-pw' }, t('field.password')), pw),
+        err,
+      ),
+      actions: [
+        { label: t('action.cancel'), onClick: () => { responder(false); } },
+        { label: t('vault.unlock'), variant: 'primary', iconName: 'lock', onClick: async () => {
+            try {
+              await Crypto.vault.unlock(pw.value);
+              responder(true);
+              return true;
+            } catch (e) {
+              err.textContent = t('vault.wrongPassword');
+              pw.select?.();
+              return false;
+            }
+          } },
+      ],
+    });
+    setTimeout(() => pw.focus(), 120);
+  });
 }
 
 /* Mostrar el botón de cajón solo en pantallas pequeñas (evita duplicar CSS). */
