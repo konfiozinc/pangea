@@ -54,6 +54,7 @@ const ERROR_KEY = {
   DUPLICATE_TARGET_REQUIRED: 'reports.errDup',
   DUPLICATE_NOT_FOUND: 'reports.errDup',
   DUPLICATE_CHAIN: 'reports.errDup',
+  DUPLICATE_SOURCE_HAS_DUPLICATES: 'reports.errDupSource',
   TITLE_LENGTH: 'reports.errTitle',
   DESCRIPTION_LENGTH: 'reports.errDescription',
   LOCATION_INVALID: 'reports.errLocation',
@@ -558,8 +559,10 @@ export default {
           if (code) throw new ReportError(code);
           const canon = all.find((r) => r.id === cambio.duplicateOf);
           const next = applyTransition(rec, cambio);
-          await Store.put(COLLECTIONS.reports, next);
-          await Store.put(COLLECTIONS.reports, addDuplicateInterest(canon, rec.id, next.updatedAt));
+          const canonNext = addDuplicateInterest(canon, rec.id, next.updatedAt);
+          /* H-01 (KZ-PANGEA-009): el duplicado y su canónico se escriben en UNA
+           * sola transacción IndexedDB (atómica: o entran los dos o ninguno). */
+          await Store.putMany(COLLECTIONS.reports, [next, canonNext]);
         } else {
           const next = applyTransition(rec, cambio);
           await Store.put(COLLECTIONS.reports, next);

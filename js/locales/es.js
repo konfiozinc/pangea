@@ -662,6 +662,7 @@ export default {
   "reports.errConfirmation": "Para marcar «Atendido» hace falta una confirmación completa: autor, fecha, evidencia y nota.",
   "reports.errResolution": "Elige una resolución válida para cerrar este reporte.",
   "reports.errDup": "El duplicado debe apuntar a otro reporte existente que no sea a su vez duplicado.",
+  "reports.errDupSource": "No se puede marcar como duplicado un reporte que ya es canónico de otros: primero hay que resolver sus duplicados.",
   "reports.errTitle": "El título debe tener entre 8 y 120 caracteres.",
   "reports.errDescription": "La descripción debe tener entre 20 y 2000 caracteres.",
   "reports.errLocation": "Revisa la ubicación: latitud y longitud juntas, dentro de rango, y precisión indicada.",

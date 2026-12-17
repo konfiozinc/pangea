@@ -70,7 +70,14 @@ function tx(store, mode, fn) {
     try {
       t = db.transaction(store, mode);
       out = fn(t.objectStore(store));
-    } catch (e) { reject(e); return; }
+    } catch (e) {
+      /* KZ-PANGEA-009 (H-01): si `fn` lanza de forma síncrona después de encolar
+       * algún put, sin abort() la transacción podría confirmar lo ya encolado.
+       * Abortamos para garantizar el rollback completo (atomicidad). */
+      try { t?.abort(); } catch {}
+      reject(e);
+      return;
+    }
     t.oncomplete = () => resolve(out && typeof out === 'object' && 'result' in out ? out.result : out);
     t.onerror = () => reject(t.error);
     t.onabort = () => reject(t.error || new Error('Transacción abortada'));

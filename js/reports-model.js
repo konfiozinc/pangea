@@ -224,6 +224,9 @@ export function applyTransition(rep, change = {}) {
     if (resolution === 'duplicado') {
       const dup = txt(change.duplicateOf);
       if (!dup || dup === rep.id) throw new ReportError('DUPLICATE_TARGET_REQUIRED');
+      /* H-01 (KZ-PANGEA-009): un canónico que ya tiene duplicados no puede
+       * convertirse a su vez en duplicado: eso crearía una cadena. */
+      if (hasDuplicateDependents(rep)) throw new ReportError('DUPLICATE_SOURCE_HAS_DUPLICATES');
       patch.duplicateOf = dup;
       entry.duplicateOf = dup;
     }
@@ -246,10 +249,16 @@ export function applyTransition(rep, change = {}) {
  */
 export function checkDuplicateReference(rep, duplicateOf, allReports = []) {
   if (!duplicateOf || duplicateOf === rep.id) return 'DUPLICATE_TARGET_REQUIRED';
+  if (hasDuplicateDependents(rep)) return 'DUPLICATE_SOURCE_HAS_DUPLICATES';
   const c = allReports.find((r) => r.id === duplicateOf);
   if (!c) return 'DUPLICATE_NOT_FOUND';
   if (c.duplicateOf || c.resolution === 'duplicado') return 'DUPLICATE_CHAIN';
   return null;
+}
+
+/** ¿El reporte ya es canónico de otros (tiene duplicados o interés acumulado)? */
+function hasDuplicateDependents(rep) {
+  return (rep?.duplicateIds?.length ?? 0) > 0 || (rep?.interestCount ?? 0) > 0;
 }
 
 /** Copia el canónico con interestCount incrementado y el id del duplicado. */
